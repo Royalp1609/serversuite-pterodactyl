@@ -68,3 +68,16 @@ it('starts the server again after the reinstall when the switch had to stop it',
     expect($auto->resume('srv-lsl', 'reinstall'))->toBeTrue()
         ->and(in_array(['power', 'srv-lsl', 'start'], $ops->log, true))->toBeTrue();
 });
+
+it('carries the chosen version into the Vanilla and Spigot eggs', function (string $name, string $var) {
+    $egg = Pterodactyl\Models\Egg::query()->create(['name' => $name, 'docker_images' => ['Java 21' => 'ghcr.io/pterodactyl/yolks:java_21']]);
+    Pterodactyl\Models\EggVariable::query()->create(['egg_id' => $egg->id, 'env_variable' => 'SERVER_JARFILE', 'default_value' => 'server.jar']);
+    Pterodactyl\Models\EggVariable::query()->create(['egg_id' => $egg->id, 'env_variable' => $var, 'default_value' => 'latest']);
+
+    $env = app(LoaderSwitchService::class)->buildEnvironment($egg->load('variables'), '1.21.8');
+
+    expect($env[$var])->toBe('1.21.8');
+})->with([
+    ['Vanilla Minecraft', 'VANILLA_VERSION'],
+    ['Spigot', 'DL_VERSION'],
+]);
