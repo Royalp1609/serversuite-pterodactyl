@@ -21,7 +21,9 @@ class LoaderSwitchService
 {
     /** Env-var names, across eggs, that hold the Minecraft version itself
      *  (deliberately excludes loader/build vars like FABRIC_VERSION, BUILD_NUMBER). */
-    private const VERSION_VARS = ['MINECRAFT_VERSION', 'MC_VERSION', 'VERSION', 'GAME_VERSION'];
+    // VANILLA_VERSION: stock Vanilla egg (without it a switch kept "latest"
+    // and installed a newer Minecraft than the chosen one). DL_VERSION: Spigot.
+    private const VERSION_VARS = ['MINECRAFT_VERSION', 'MC_VERSION', 'VANILLA_VERSION', 'DL_VERSION', 'VERSION', 'GAME_VERSION'];
 
     private const EGG_MODEL = \Pterodactyl\Models\Egg::class;
 
