@@ -75,7 +75,6 @@ class VersionSwitchService
         if ($wipe) {
             $state = $this->ops->runtimeState($uuid);
             if (($state['power'] ?? null) !== 'offline') {
-                app(AutoStartService::class)->stoppedForSwitch($uuid);
                 try {
                     $this->ops->power($uuid, 'stop');
                 } catch (\Throwable $e) {
@@ -156,7 +155,9 @@ class VersionSwitchService
 
         // 3. Trigger the reinstall (re-runs the egg install script, which reads
         //    the variables above and downloads the matching jar). Async — the
-        //    caller polls runtimeState().install until it clears.
+        //    caller polls runtimeState().install until it clears. The server
+        //    is started when it finishes, whether it was running or not.
+        app(AutoStartService::class)->startAfterSwitch($uuid);
         $this->ops->reinstall($uuid);
 
         // Keep the stored setting in step so the Mods tab's compatibility filter
@@ -306,7 +307,7 @@ class VersionSwitchService
         // Never touch files on a running server — stop first, let the caller poll.
         $state = $this->ops->runtimeState($uuid);
         if (($state['power'] ?? null) !== 'offline') {
-            app(AutoStartService::class)->stoppedForSwitch($uuid);
+            app(AutoStartService::class)->startAfterSwitch($uuid);
             try {
                 $this->ops->power($uuid, 'stop');
             } catch (\Throwable $e) {

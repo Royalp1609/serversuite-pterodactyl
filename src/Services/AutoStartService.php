@@ -18,11 +18,12 @@ use ServerSuite\Support\SuiteActivity;
  * server), so the power state read then is the one from before. resume()
  * runs when it finishes (SyncAfterInstallJob, SyncAfterRestoreJob).
  *
- * A loader switch, a version change that wipes files and a server reset
- * stop the server themselves before the reinstall (files can only be wiped
- * while it's stopped), so by the time the status changes it reads offline.
- * They call stoppedForSwitch() first, and remember() counts that as "it was
- * on".
+ * A loader switch and a version change always start the server when they
+ * finish, whether it was running or not (as the Versions tab says, and as
+ * Pelican does); a server reset starts it when the reset had to stop it.
+ * They call startAfterSwitch() just before the reinstall (by then the server
+ * reads offline, since files can only be wiped while it's stopped), and
+ * remember() counts that as "it was on".
  *
  * A modpack install is left alone: its own loader switch reinstalls the
  * server, which has to stay stopped until the pack is done; the installer
@@ -36,7 +37,7 @@ class AutoStartService
     /** A reinstall or restore that never finishes doesn't start the server days later. */
     private const TTL_HOURS = 6;
 
-    /** How long a switch's own stop counts: it takes a backup and waits for the stop first. */
+    /** How long a switch's mark counts: a reset sets it before it waits for the stop. */
     private const SWITCH_TTL_MINUTES = 30;
 
     public function __construct(protected PanelServerOps $ops) {}
@@ -45,14 +46,14 @@ class AutoStartService
     public function remember(string $uuid): void
     {
         Cache::forget($this->key($uuid));
-        $stoppedForSwitch = Cache::pull($this->switchKey($uuid)) !== null;
+        $markedBySwitch = Cache::pull($this->switchKey($uuid)) !== null;
         try {
             if (Modpack::forServer($uuid)?->isRunning()) {
                 return;
             }
-            $wasOn = $stoppedForSwitch || in_array($this->ops->runtimeState($uuid)['power'] ?? null, self::ON, true);
+            $wasOn = $markedBySwitch || in_array($this->ops->runtimeState($uuid)['power'] ?? null, self::ON, true);
         } catch (\Throwable) {
-            $wasOn = $stoppedForSwitch;   // Wings unreachable: only what the switch saw
+            $wasOn = $markedBySwitch;   // Wings unreachable: only what the switch saw
         }
         if ($wasOn) {
             Cache::put($this->key($uuid), now()->getTimestamp(), now()->addHours(self::TTL_HOURS));
@@ -60,11 +61,10 @@ class AutoStartService
     }
 
     /**
-     * A switch is about to stop this server to wipe files before its
-     * reinstall: the server is on now, so start it again afterwards.
-     * Never throws.
+     * A switch or reset is about to reinstall this server: start it when the
+     * reinstall finishes. Never throws.
      */
-    public function stoppedForSwitch(string $uuid): void
+    public function startAfterSwitch(string $uuid): void
     {
         try {
             Cache::put($this->switchKey($uuid), now()->getTimestamp(), now()->addMinutes(self::SWITCH_TTL_MINUTES));

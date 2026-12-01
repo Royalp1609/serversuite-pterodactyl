@@ -129,10 +129,22 @@ class LoaderSwitchService
             throw new \RuntimeException('A completed backup is required before switching loader. Take one first.');
         }
 
+        // Determine the Minecraft version to carry over.
+        $mc = $mcVersion;
+        if ($mc === null || $mc === '') {
+            $current = $this->versions->current($server);
+            $mc = (string) ($current['game_version'] ?? '');
+        }
+
+        // Sponge's egg keeps its build ("<minecraft>-<api>") in SPONGE_VERSION,
+        // not in a Minecraft version variable: without this the egg default
+        // (1.12.2) was installed whatever version was picked. Refused before
+        // anything is stopped when Sponge has no build for that version.
+        $envOverrides = $this->spongeBuild($egg, $mc, $envOverrides);
+
         // Must be offline before we wipe files. Stop and let the caller poll.
         $state = $this->ops->runtimeState($uuid);
         if (($state['power'] ?? null) !== 'offline') {
-            app(AutoStartService::class)->stoppedForSwitch($uuid);
             try {
                 $this->ops->power($uuid, 'stop');
             } catch (\Throwable $e) {
@@ -140,13 +152,6 @@ class LoaderSwitchService
             }
 
             return ['status' => 'stopping'];
-        }
-
-        // Determine the Minecraft version to carry over.
-        $mc = $mcVersion;
-        if ($mc === null || $mc === '') {
-            $current = $this->versions->current($server);
-            $mc = (string) ($current['game_version'] ?? '');
         }
 
         $env = $this->buildEnvironment($egg, $mc);
@@ -191,6 +196,9 @@ class LoaderSwitchService
             // non-fatal
         }
 
+        // A switch always ends with the server started, as the tab says, whether
+        // it was running or not (Pelican's Versions page does the same).
+        app(AutoStartService::class)->startAfterSwitch($uuid);
         $this->ops->reinstall($uuid);
 
         // Tell the Mod Manager the loader/version changed, or it keeps operating
@@ -216,6 +224,28 @@ class LoaderSwitchService
             'wiped'       => $wiped,
             'environment' => $env,
         ];
+    }
+
+    /**
+     * SPONGE_VERSION for the chosen Minecraft version, added to the overrides
+     * when the target egg has that variable and the caller didn't set it.
+     *
+     * @param array<string,string> $envOverrides
+     * @return array<string,string>
+     */
+    private function spongeBuild(object $egg, string $mc, array $envOverrides): array
+    {
+        $hasVar = collect($egg->variables)->contains(fn ($v) => strtoupper((string) $v->env_variable) === 'SPONGE_VERSION');
+        if (! $hasVar || $mc === '' || array_key_exists('SPONGE_VERSION', $envOverrides)) {
+            return $envOverrides;
+        }
+        $jar = $this->versions->jarVariables('sponge', $mc);
+        if ($jar === null) {
+            throw new \RuntimeException("Sponge has no build for Minecraft {$mc}. Pick another version.");
+        }
+        $envOverrides['SPONGE_VERSION'] = $jar['vars']['SPONGE_VERSION'];
+
+        return $envOverrides;
     }
 
     /**

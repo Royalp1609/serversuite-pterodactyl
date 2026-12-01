@@ -81,3 +81,55 @@ it('carries the chosen version into the Vanilla and Spigot eggs', function (stri
     ['Vanilla Minecraft', 'VANILLA_VERSION'],
     ['Spigot', 'DL_VERSION'],
 ]);
+
+it('starts the server after the reinstall even when it was already stopped', function () {
+    $ops = new ServerSuite\Tests\Fakes\FakePanelServerOps();
+    $ops->states['srv-lsl'] = ['power' => 'offline', 'install' => null];
+    app()->instance(PanelServerOps::class, $ops);
+    app()->forgetInstance(LoaderSwitchService::class);
+    app()->forgetInstance(ServerSuite\Services\AutoStartService::class);
+
+    app(LoaderSwitchService::class)->switchLoader($this->server, lslEgg('Fabric')->id, '1.21.4', false);
+    $auto = app(ServerSuite\Services\AutoStartService::class);
+    $auto->remember('srv-lsl');
+
+    expect($auto->resume('srv-lsl', 'reinstall'))->toBeTrue()
+        ->and(in_array(['power', 'srv-lsl', 'start'], $ops->log, true))->toBeTrue();
+});
+
+function lslSpongeEgg(): Pterodactyl\Models\Egg
+{
+    $egg = Pterodactyl\Models\Egg::query()->create(['name' => 'Sponge (SpongeVanilla)', 'docker_images' => ['Java 21' => 'ghcr.io/pterodactyl/yolks:java_21']]);
+    Pterodactyl\Models\EggVariable::query()->create(['egg_id' => $egg->id, 'env_variable' => 'SPONGE_VERSION', 'default_value' => '1.12.2-7.3.0']);
+    Pterodactyl\Models\EggVariable::query()->create(['egg_id' => $egg->id, 'env_variable' => 'SERVER_JARFILE', 'default_value' => 'server.jar']);
+
+    return $egg;
+}
+
+it('installs the Sponge build for the chosen version, not the egg default', function () {
+    config(['serversuite.versions.mcjars' => true]);
+    Http::swap(new Illuminate\Http\Client\Factory());   // drop the 404-for-everything fake from beforeEach
+    Http::fake(['mcjars.app/api/v2/builds/SPONGE/1.21.8' => Http::response(['builds' => [
+        ['projectVersionId' => '1.21.8-16.0.0', 'experimental' => false],
+    ]]), '*' => Http::response([], 404)]);
+    $ops = new ServerSuite\Tests\Fakes\FakePanelServerOps();
+    $ops->states['srv-lsl'] = ['power' => 'offline', 'install' => null];
+    app()->instance(PanelServerOps::class, $ops);
+    app()->forgetInstance(LoaderSwitchService::class);
+
+    $out = app(LoaderSwitchService::class)->switchLoader($this->server, lslSpongeEgg()->id, '1.21.8', false);
+
+    expect($out['environment']['SPONGE_VERSION'])->toBe('1.21.8-16.0.0');
+});
+
+it('refuses a Sponge switch to a version Sponge has no build for, before stopping anything', function () {
+    config(['serversuite.versions.mcjars' => true]);
+    $ops = new ServerSuite\Tests\Fakes\FakePanelServerOps();
+    $ops->states['srv-lsl'] = ['power' => 'running', 'install' => null];
+    app()->instance(PanelServerOps::class, $ops);
+    app()->forgetInstance(LoaderSwitchService::class);
+
+    expect(fn () => app(LoaderSwitchService::class)->switchLoader($this->server, lslSpongeEgg()->id, '1.21.8', false))
+        ->toThrow(RuntimeException::class, 'Sponge has no build for Minecraft 1.21.8');
+    expect(in_array(['power', 'srv-lsl', 'stop'], $ops->log, true))->toBeFalse();
+});
