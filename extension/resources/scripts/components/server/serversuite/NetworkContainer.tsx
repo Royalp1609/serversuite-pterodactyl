@@ -105,7 +105,7 @@ export default () => {
                     <>
                         <p className="text-xs text-neutral-500 mb-3">
                             Your other servers. Tick the ones that go behind this proxy, give each the name Velocity uses, and set the order players are tried in (lowest first).
-                            Paper, Purpur, Folia, Fabric and Quilt (with FabricProxy-Lite) are set up automatically. Point your subdomain at this proxy.
+                            Paper, Purpur, Folia, Fabric and Quilt (with FabricProxy-Lite), Forge and NeoForge (with Proxy Compatible Forge) are set up automatically. Point your subdomain at this proxy.
                         </p>
                         {cands.map((c) => (
                             <Row key={c.uuid}>

@@ -165,8 +165,11 @@ More on the [website](https://royalp1609.github.io/serversuite-site/).
   forced hosts naming servers you don't have are dropped, since Velocity won't
   start with them) and, on each backend, the forwarding secret and
   `online-mode=false` (Paper/Purpur/Folia via `paper-global.yml`, Fabric/Quilt
-  via FabricProxy-Lite). Each server reports what changed or what's left to do;
-  taking a server out sets it back. Owner and root admins only.
+  via FabricProxy-Lite, Forge/NeoForge via Proxy Compatible Forge). Each server
+  reports what changed or what's left to do (start it once, install
+  FabricProxy-Lite or Proxy Compatible Forge); taking a server out sets it back.
+  A loader switch wipes a backend's forwarding: its dialog says so, and the tab
+  shows it as not connected until you apply again. Owner and root admins only.
 
 ### Subdomains (server tab)
 - Claim `name.domain` on a domain the panel admin offers, or on the server

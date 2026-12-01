@@ -581,6 +581,8 @@ class ModManagerController extends Controller
         return response()->json(['data' => [
             'current'     => ['loader' => $current['loader'] ?? null, 'version' => $current['game_version'] ?? null],
             'installable' => app(\ServerSuite\Services\EggManagerService::class)->minecraftLoaders(),
+            // The server's Velocity network, which a switch's wipe affects (null when it's in none).
+            'network_note' => rescue(fn () => app(\ServerSuite\Services\NetworkService::class)->wipeNote((string) $srv->uuid), null, false),
         ]]);
     }
 

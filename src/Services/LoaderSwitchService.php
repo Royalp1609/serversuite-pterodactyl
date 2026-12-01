@@ -175,6 +175,14 @@ class LoaderSwitchService
         // Mandatory clean slate — wipe everything but eula.txt.
         $wiped = $this->files->wipeForNuclear($uuid, 'clean_slate');
 
+        // The wipe took its proxy forwarding settings: a network backend has
+        // to be applied again (the Network tab says so).
+        try {
+            app(NetworkService::class)->markNeedsSetup($uuid);
+        } catch (\Throwable) {
+            // non-fatal
+        }
+
         // Every file is gone, so the mod manifest must be emptied to match
         // (auto-reconcile) — otherwise the Mods tab lists mods that no longer exist.
         try {
