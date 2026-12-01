@@ -171,6 +171,8 @@ export default () => {
     const [loaderConfirm, setLoaderConfirm] = useState('');
     const [loaderPhase, setLoaderPhase] = useState<'idle' | 'working' | 'done' | 'failed'>('idle');
     const [loaderMsg, setLoaderMsg] = useState('');
+    // The server's Velocity network, when a switch's wipe affects it.
+    const [networkNote, setNetworkNote] = useState<string | null>(null);
 
     // Automatic upgrades (#111). Null when the settings couldn't load, or this user can't read them.
     const [auto, setAuto] = useState<AutoUpgrade | null>(null);
@@ -196,7 +198,7 @@ export default () => {
         setLoading(true);
         http.get(`${base}/auto-upgrade`).then(({ data }) => applyAuto(data.data)).catch(() => setAuto(null));
         http.get(`${base}/loaders`)
-            .then(({ data }) => { setLoaderList(data.data.installable || []); setLoaderCurrent(data.data.current?.loader ?? null); })
+            .then(({ data }) => { setLoaderList(data.data.installable || []); setLoaderCurrent(data.data.current?.loader ?? null); setNetworkNote(data.data.network_note ?? null); })
             .catch(() => { setLoaderList([]); });
         http.get(`${base}/server-versions`)
             .then(({ data }) => { setCurrent(data.data.current); setAvailable(data.data.available); setBackupsOff(!!data.data.backups_off); setError(null); })
@@ -616,6 +618,9 @@ export default () => {
                                         <FontAwesomeIcon icon={faExclamationTriangle} style={{ marginTop: 2 }} />
                                         <span><strong>This wipes everything.</strong> Switching loader deletes all files (world, plugins/mods, configs) and reinstalls fresh — the old loader's content isn't compatible. {backupsOff ? "This server has no backup allocation, so the old world can't be brought back." : 'Only your backup can bring the old world back.'}</span>
                                     </Banner>
+                                    {networkNote && (
+                                        <Banner tone="warn"><FontAwesomeIcon icon={faExclamationTriangle} style={{ marginTop: 2 }} /><span>{networkNote}</span></Banner>
+                                    )}
 
                                     <Note style={{ marginTop: 12, marginBottom: 2 }}>Minecraft version for the new loader:</Note>
                                     {loaderVersions === null ? (

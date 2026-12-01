@@ -19,7 +19,7 @@ use ServerSuite\Support\VelocityConfig;
  * list and modern forwarding (keeping the proxy's own forwarding secret);
  * on each backend, the proxy's secret and online-mode=false: Paper/Purpur/
  * Folia through config/paper-global.yml, Fabric/Quilt through
- * FabricProxy-Lite's config. A server taken out of the network is set back
+ * FabricProxy-Lite's config, Forge/NeoForge through Proxy Compatible Forge's. A server taken out of the network is set back
  * (forwarding off, online-mode=true). Edits are in place (#8 editor) and
  * every server reports what happened. The changes apply on restart.
  *
@@ -32,6 +32,8 @@ class NetworkService
     private const NOT_BACKENDS = ['velocity', 'waterfall', 'bungeecord'];
     private const PAPER = ['paper', 'purpur', 'folia', 'pufferfish'];
     private const FABRIC = ['fabric', 'quilt'];
+    /** Modern forwarding through Proxy Compatible Forge (Forge 1.20.2+, NeoForge 1.20.1+). */
+    private const FORGE = ['forge', 'neoforge'];
     private const NAME = '/^[a-z0-9_-]{1,32}$/';
     private const MAX_READ = 2097152;
 
@@ -78,7 +80,7 @@ class NetworkService
 
                 return [
                     'uuid' => (string) $s->uuid, 'name' => (string) $s->name, 'loader' => $loader,
-                    'supported' => in_array($loader, array_merge(self::PAPER, self::FABRIC), true),
+                    'supported' => in_array($loader, array_merge(self::PAPER, self::FABRIC, self::FORGE), true),
                     'address' => $host !== null ? "{$host}:{$port}" : null,
                     'member' => $members[$s->uuid]->name ?? null,
                     'position' => $members[$s->uuid]->position ?? null,
@@ -284,8 +286,11 @@ class NetworkService
             } elseif (in_array($loader, self::FABRIC, true)) {
                 $this->edit($uuid, '/config/FabricProxy-Lite.toml', ['secret' => $secret],
                     'Install FabricProxy-Lite (Mods page) and start the server once, then apply again.');
+            } elseif (in_array($loader, self::FORGE, true)) {
+                $this->edit($uuid, '/config/proxy-compatible-forge.toml', ['forwarding.enabled' => true, 'forwarding.mode' => 'MODERN', 'forwarding.secret' => $secret],
+                    'Install Proxy Compatible Forge (Mods page) and start the server once, then apply again.');
             } else {
-                return $this->line($uuid, 'unsupported', ($loader ? ucfirst($loader) : 'This loader') . " can't be set up automatically (Paper, Purpur, Folia, Fabric and Quilt can). Set its forwarding by hand.");
+                return $this->line($uuid, 'unsupported', ($loader ? ucfirst($loader) : 'This loader') . " can't be set up automatically (Paper, Purpur, Folia, Fabric, Quilt, Forge and NeoForge can). Set its forwarding by hand.");
             }
             $this->edit($uuid, '/server.properties', ['online-mode' => false], 'Start this server once so it writes server.properties, then apply again.');
         } catch (\RuntimeException $e) {
@@ -306,9 +311,33 @@ class NetworkService
         } catch (\RuntimeException $e) {
             return $this->line($uuid, 'action', 'Left the network, but: ' . $e->getMessage());
         }
-        $fabric = in_array(self::loader($uuid), self::FABRIC, true);
+        $loader = self::loader($uuid);
+        $mod = in_array($loader, self::FABRIC, true) ? 'FabricProxy-Lite' : (in_array($loader, self::FORGE, true) ? 'Proxy Compatible Forge' : null);
 
-        return $this->line($uuid, 'ok', 'Left the network: online-mode=true' . ($fabric ? '. Remove FabricProxy-Lite too, or players can\'t join directly.' : ', Velocity forwarding off.'));
+        return $this->line($uuid, 'ok', 'Left the network: online-mode=true' . ($mod ? ". Remove {$mod} too, or players can't join directly." : ', Velocity forwarding off.'));
+    }
+
+    /**
+     * What a wiping change (loader switch, clean-slate reset) does to this
+     * server's place in a network, or null when it's in none: the wipe takes
+     * its forwarding settings, so the network has to be applied again.
+     */
+    public function wipeNote(string $serverUuid): ?string
+    {
+        $m = $this->membership($serverUuid);
+        if ($m === null) {
+            return null;
+        }
+        $name = NetworkMember::query()->where('server_uuid', $serverUuid)->value('name');
+
+        return "This server is “{$name}” in " . ($m['proxy'] ?? 'a') . "'s Velocity network. The wipe removes its forwarding settings, so players can't join it through the proxy until the network is applied again from the proxy's Network tab. "
+            . 'Forge and NeoForge need Proxy Compatible Forge from the Mods page first, Fabric and Quilt FabricProxy-Lite, and the server started once.';
+    }
+
+    /** After a wipe: the backend's setup has to be redone (the Network tab says "not connected yet"). */
+    public function markNeedsSetup(string $serverUuid): void
+    {
+        NetworkMember::query()->where('server_uuid', $serverUuid)->update(['setup_status' => 'action']);
     }
 
     /**

@@ -55,7 +55,8 @@ function nfile(object $t, Server $s, string $path): string
 it('configures the proxy and each backend', function () {
     $results = app(NetworkService::class)->save($this->proxy, [$this->paper->uuid => 'survival', $this->fabric->uuid => 'creative', $this->forge->uuid => 'modded']);
 
-    expect(array_column($results, 'status', 'server'))->toBe(['Proxy' => 'ok', 'Survival SMP' => 'ok', 'Creative' => 'ok', 'Modded' => 'unsupported']);
+    expect(array_column($results, 'status', 'server'))->toBe(['Proxy' => 'ok', 'Survival SMP' => 'ok', 'Creative' => 'ok', 'Modded' => 'action']);
+    expect(array_column($results, 'message', 'server')['Modded'])->toContain('Install Proxy Compatible Forge');
     $toml = nfile($this, $this->proxy, '/velocity.toml');
     expect($toml)->toContain('player-info-forwarding-mode = "MODERN"')
         ->toContain('try = ["survival", "creative", "modded"]')
@@ -65,6 +66,28 @@ it('configures the proxy and each backend', function () {
         ->and(nfile($this, $this->paper, '/server.properties'))->toContain("online-mode=false\n")
         ->and(nfile($this, $this->fabric, '/config/FabricProxy-Lite.toml'))->toBe("hackOnlineMode = true\nsecret = \"" . SECRET . "\"\n")
         ->and(nfile($this, $this->forge, '/server.properties'))->toContain("online-mode=true\n");
+});
+
+it('sets up a Forge backend through Proxy Compatible Forge', function () {
+    $pcf = "#Proxy Compatible Forge config\n[forwarding]\n\tenabled = true\n\tmode = \"MODERN\"\n\tsecret = \"\"\n\tapprovedProxyHosts = []\n\n[debug]\n\tenabled = false\n";
+    $this->files->for($this->forge->uuid)->put('/config/proxy-compatible-forge.toml', $pcf);
+
+    $status = array_column(app(NetworkService::class)->save($this->proxy, [$this->forge->uuid => 'modded']), 'status', 'server');
+
+    expect($status['Modded'])->toBe('ok')
+        ->and(nfile($this, $this->forge, '/config/proxy-compatible-forge.toml'))->toContain("\tsecret = \"" . SECRET . "\"\n")
+        ->and(nfile($this, $this->forge, '/server.properties'))->toContain("online-mode=false\n");
+});
+
+it('flags a backend after a wiping switch and warns first', function () {
+    $svc = app(NetworkService::class);
+    $svc->save($this->proxy, [$this->paper->uuid => 'lobby']);
+    expect($svc->membership($this->paper->uuid)['ready'])->toBeTrue()
+        ->and($svc->wipeNote($this->fabric->uuid))->toBeNull()
+        ->and((string) $svc->wipeNote($this->paper->uuid))->toContain('“lobby” in Proxy\'s Velocity network');
+
+    $svc->markNeedsSetup($this->paper->uuid);
+    expect($svc->membership($this->paper->uuid)['ready'])->toBeFalse();
 });
 
 it('sets back a server taken out', function () {
