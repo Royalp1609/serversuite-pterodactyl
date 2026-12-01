@@ -16,7 +16,7 @@ import { faCheckCircle, faCircle, faExclamationTriangle, faPlay, faTerminal } fr
  * backup, however that was started (Versions tab, Settings → Reinstall, an
  * admin, a modpack switch, either Backups page): it follows the server's
  * status, not a button. Reinstall: reinstalling → starting → done, then it
- * goes to the console. Restore: restoring → done. If an install fails it
+ * goes to the console. Restore: restoring, then the console. If an install fails it
  * stays up with the error. A new server's first install says "Installing" and
  * goes to the console as soon as it finishes: the console is where the EULA
  * prompt appears, and a server waiting on the EULA never reaches "running".
@@ -93,8 +93,11 @@ export default () => {
             setFirstInstall(status === 'install_failed');
             setStage('failed');
         } else if (status === null && stage === 'restoring') {
+            // A finished restore goes to the console: it shows the server
+            // starting, or has Start when nothing starts it.
             end();
-            setStage('restored');
+            setStage(null);
+            history.push(`/server/${id}`);
         } else if (status === null && stage === 'installing' && firstInstall) {
             end();
             setStage(null);
@@ -153,7 +156,6 @@ export default () => {
     }, [stage]);
 
     // After the install: wait for the server to run, then go to the console.
-    // After a restore: stay (the Mods tab has news), but say it runs again or offer Start (#69).
     useEffect(() => {
         if (stage !== 'starting' && stage !== 'restored') return;
         if (power === 'running' && stage === 'starting') {
