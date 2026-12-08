@@ -263,6 +263,18 @@ class ModrinthDriver extends AbstractDriver
      */
     public function projectNames(array $ids): array
     {
+        return array_map(fn ($p) => $p['name'], $this->projects($ids));
+    }
+
+    /**
+     * Project names and loaders by id (one request per 100). Unknown ids are
+     * left out.
+     *
+     * @param string[] $ids
+     * @return array<string, array{name: string, loaders: list<string>}> id => project
+     */
+    public function projects(array $ids): array
+    {
         $out = [];
         foreach (array_chunk(array_values(array_unique(array_filter($ids))), 100) as $chunk) {
             $res = $this->http()->get('/projects', ['ids' => json_encode($chunk)]);
@@ -271,7 +283,10 @@ class ModrinthDriver extends AbstractDriver
             }
             foreach ((array) $res->json() as $p) {
                 if (self::wellFormed($p, 'id')) {
-                    $out[(string) $p['id']] = (string) ($p['title'] ?? $p['slug'] ?? $p['id']);
+                    $out[(string) $p['id']] = [
+                        'name' => (string) ($p['title'] ?? $p['slug'] ?? $p['id']),
+                        'loaders' => array_values(array_map('strval', array_filter((array) ($p['loaders'] ?? []), 'is_string'))),
+                    ];
                 }
             }
         }

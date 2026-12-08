@@ -67,6 +67,7 @@ beforeEach(function () {
     $this->packVersions = [];   // version id => Modrinth version json
     $this->packZips = [];       // mrpack url => zip bytes (what the panel downloads)
     $this->knownMods = [];      // sha1 => mod
+    $this->projectLoaders = []; // project id => loaders (Modrinth /projects)
     Http::fake(fn (Request $r) => mpModrinth($this, $r));
 });
 
@@ -110,7 +111,8 @@ function mpModrinth(object $t, Request $r)
         $ids = json_decode((string) $r['ids'], true);
         $names = collect($t->knownMods)->keyBy('project');
 
-        return Http::response(array_map(fn ($id) => ['id' => $id, 'slug' => strtolower($id), 'title' => $names[$id]['name'] ?? $id], $ids));
+        return Http::response(array_map(fn ($id) => ['id' => $id, 'slug' => strtolower($id), 'title' => $names[$id]['name'] ?? $id,
+            'loaders' => $t->projectLoaders[$id] ?? []], $ids));
     }
 
     return Http::response(['error' => 'not faked: ' . $r->method() . ' ' . $url], 404);
@@ -893,4 +895,29 @@ it('checks each jar against the pack: Minecraft version, loader and required mod
         ->and($c['wrong_version'])->toBe([['name' => 'Mod NEWER', 'path' => 'mods/new.jar', 'versions' => ['1.21.10', '1.21.11']]])
         ->and(array_column($c['wrong_loader'], 'name'))->toBe(['Mod FORGEY'])
         ->and($c['missing'])->toBe([['project_id' => 'CLOTH', 'name' => 'CLOTH', 'needed_by' => ['Mod NEWER']]]);
+});
+
+it("leaves out a required mod the pack's loader can't run (a multi-loader jar's Fabric API)", function () {
+    // Vanilla Plus Overhaul 0.0.7-Neo (2026-12-08 release test): Spawn Animations is one jar for
+    // Fabric, NeoForge and Quilt and lists Fabric API, so the NeoForge pack showed it as missing.
+    ModManagerSetting::forServer('srv-mp')->forceFill(['loader' => 'neoforge', 'game_version' => '1.21.8'])->save();
+    $this->projectLoaders = ['FAPI' => ['fabric', 'quilt'], 'CLOTH' => ['fabric', 'forge', 'neoforge'], 'GONE' => []];
+    mpPublish($this, 'v1', [
+        'mods/anim.jar' => ['mod' => 'ANIM', 'games' => ['1.21.8'], 'loaders' => ['fabric', 'neoforge', 'quilt'], 'deps' => ['FAPI', 'CLOTH', 'GONE']],
+    ], [], ['minecraft' => '1.21.8', 'neoforge' => '21.8.1']);
+
+    $c = mpSvc()->preview($this->server, 'PACK', 'v1')['compat'];
+
+    expect(array_column($c['missing'], 'project_id'))->toBe(['CLOTH', 'GONE'])
+        ->and($c['wrong_loader'])->toBe([]);
+});
+
+it('keeps Fabric API as missing on a Quilt pack', function () {
+    ModManagerSetting::forServer('srv-mp')->forceFill(['loader' => 'quilt', 'game_version' => '1.21.8'])->save();
+    $this->projectLoaders = ['FAPI' => ['fabric', 'quilt']];
+    mpPublish($this, 'v1', [
+        'mods/anim.jar' => ['mod' => 'ANIM', 'games' => ['1.21.8'], 'loaders' => ['fabric', 'quilt'], 'deps' => ['FAPI']],
+    ], [], ['minecraft' => '1.21.8', 'quilt-loader' => '0.30.2']);
+
+    expect(array_column(mpSvc()->preview($this->server, 'PACK', 'v1')['compat']['missing'], 'project_id'))->toBe(['FAPI']);
 });
