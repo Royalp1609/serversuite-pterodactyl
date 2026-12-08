@@ -2,14 +2,8 @@
     "name": "pterodactyl-serversuite/serversuite",
     "description": "A mod management plugin for Pterodactyl and Pelican panels.",
     "type": "library",
-    "version": "1.0.0-rc.2",
+    "version": "1.0.0",
     "license": "AGPL-3.0-only",
-    "authors": [
-        {
-            "name": "Your Name",
-            "email": "you@example.com"
-        }
-    ],
     "require": {
         "php": "^8.2 || ^8.3",
         "illuminate/support": "^11.0 || ^12.0",
