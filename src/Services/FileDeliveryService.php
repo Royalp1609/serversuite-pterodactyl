@@ -439,6 +439,31 @@ class FileDeliveryService
     }
 
     /**
+     * Delete loader install folders in the server root that a reinstall
+     * rebuilds, only those that exist. Used before a Quilt version change,
+     * whose egg can't install over its own files. Throws when the delete
+     * fails: a reinstall over them would leave the server unbootable.
+     *
+     * @param  list<string> $names  root folder names (libraries, server)
+     * @return list<string> the ones removed
+     */
+    public function clearLoaderInstall(string $serverUuid, array $names): array
+    {
+        $present = [];
+        foreach ($this->daemon->listDirectory($serverUuid, '/') as $entry) {
+            $name = (string) ($entry['name'] ?? '');
+            if (in_array($name, $names, true) && ! ($entry['is_file'] ?? false)) {
+                $present[] = $name;
+            }
+        }
+        if ($present !== []) {
+            $this->daemon->deleteFiles($serverUuid, '/', $present);
+        }
+
+        return $present;
+    }
+
+    /**
      * Names that must NEVER be deleted by the config sweep, regardless of a
      * mod's name. Guards worlds, server state, and core config so a mod called
      * e.g. "World" or "logs" can't wipe them. Custom level-name world folders

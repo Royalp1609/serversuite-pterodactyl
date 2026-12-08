@@ -35,6 +35,7 @@ function mvsFakeMcJars(): void
         ]]),
         'mcjars.app/api/v2/builds/NEOFORGE' => Http::response(['builds' => ['26.1' => ['type' => 'RELEASE'], '1.21.1' => ['type' => 'RELEASE']]]),
         'mcjars.app/api/v2/builds/FABRIC' => Http::response(['builds' => ['1.21.8' => ['type' => 'RELEASE'], '1.21.1' => ['type' => 'RELEASE']]]),
+        'mcjars.app/api/v2/builds/QUILT' => Http::response(['builds' => ['1.21.8' => ['type' => 'RELEASE'], '1.21.4' => ['type' => 'RELEASE']]]),
         '*' => Http::response([], 404),
     ]);
 }
@@ -130,4 +131,52 @@ it('only warns about mods when the server has mod jars', function () {
     $this->modsDir = [['name' => 'jei.jar', 'is_file' => true]];
     $pf = app(ServerVersionService::class)->preflight(mvsServer(), '1.21.1');
     expect(implode(' ', $pf['warnings']))->toContain('Mods are built for one');
+});
+
+it('stops a running Quilt server before a version change', function () {
+    $this->loader = 'quilt';
+    $this->mc = '1.21.1';
+    $this->ops->states['srv-mvs'] = ['power' => 'running', 'install' => null];
+
+    $r = app(VersionSwitchService::class)->apply(mvsServer(), '1.21.8', null, false, false);
+
+    expect($r['status'])->toBe('stopping')
+        ->and(collect($this->ops->log)->pluck(0)->all())->not->toContain('set_vars')
+        ->and(collect($this->ops->log)->pluck(0)->all())->not->toContain('reinstall');
+});
+
+it('clears Quilt libraries and server folders before the reinstall', function () {
+    // Quilt's egg moves server/* up a level and can't overwrite an existing libraries/
+    // (2026-12-08 release test: 1.21.4 -> 1.21.8 kept the old libraries and crashed on boot).
+    $this->loader = 'quilt';
+    $this->mc = '1.21.4';
+    $daemon = Mockery::mock(DaemonFileClient::class)->shouldIgnoreMissing();
+    $daemon->shouldReceive('listDirectory')->with('srv-mvs', 'mods')->andReturn([]);
+    $daemon->shouldReceive('listDirectory')->with('srv-mvs', '/')->andReturn([
+        ['name' => 'libraries', 'is_file' => false], ['name' => 'server', 'is_file' => false],
+        ['name' => 'world', 'is_file' => false], ['name' => 'mods', 'is_file' => false], ['name' => 'server.jar', 'is_file' => true],
+    ]);
+    $deleted = [];
+    $daemon->shouldReceive('deleteFiles')->andReturnUsing(function ($uuid, $dir, $names) use (&$deleted) {
+        $deleted[] = [$dir, $names];
+        $this->ops->log[] = ['delete', $uuid, $names];
+    });
+    app()->instance(DaemonFileClient::class, $daemon);
+
+    $r = app(VersionSwitchService::class)->apply(mvsServer(), '1.21.8', null, false, false);
+
+    $steps = collect($this->ops->log)->pluck(0)->all();
+    expect($r['status'])->toBe('reinstalling')
+        ->and($r['install_cleared'])->toBe(['libraries', 'server'])
+        ->and($deleted)->toBe([['/', ['libraries', 'server']]])
+        ->and(array_search('delete', $steps))->toBeGreaterThan(array_search('set_vars', $steps))
+        ->and(array_search('delete', $steps))->toBeLessThan(array_search('reinstall', $steps));
+});
+
+it('leaves the install folders alone on Fabric', function () {
+    $this->loader = 'fabric';
+    $this->mc = '1.21.1';
+    $r = app(VersionSwitchService::class)->apply(mvsServer(), '1.21.8', null, false, false);
+
+    expect($r['install_cleared'])->toBe([]);
 });
