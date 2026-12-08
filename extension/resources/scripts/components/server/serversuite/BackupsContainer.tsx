@@ -165,6 +165,7 @@ function intervalLabel(h: number): string {
 
 export default () => {
     const uuid = ServerContext.useStoreState((state) => state.server.data?.uuid);
+    const setServerFromState = ServerContext.useStoreActions((actions) => actions.server.setServerFromState);
     const base = `/extensions/serversuite/${uuid}`;
 
     const [loading, setLoading] = useState(true);
@@ -271,7 +272,15 @@ export default () => {
         setBusy(b.uuid);
         setNotice(null);
         http.post(`${base}/backups/${b.uuid}/restore`, { truncate: restoreTruncate })
-            .then(() => { setNotice(`Restore started from "${b.name}". The server will come back once Wings finishes.`); load(); })
+            .then(() => {
+                // Like the panel's own Backups page: mark the server as restoring
+                // now. A small restore finishes in a second or two, before the
+                // restore screen's status poll sees it, and then nothing went to
+                // the console (8 Dec review).
+                setServerFromState((s) => ({ ...s, status: 'restoring_backup' }));
+                setNotice(`Restore started from "${b.name}". The server will come back once Wings finishes.`);
+                load();
+            })
             .catch((e) => setError(e?.response?.data?.error || 'Failed to start restore.'))
             .finally(() => setBusy(null));
     };
