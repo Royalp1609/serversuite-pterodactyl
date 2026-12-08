@@ -72,7 +72,14 @@ class VersionSwitchService
         // state machine: if still running, fire a stop and report back so the
         // caller polls status and calls again once offline. (No wipe -> the
         // reinstall handles power itself, so this dance is skipped.)
-        if ($wipe) {
+        // Quilt's egg installs into server/ and moves the files up, which
+        // fails over an existing install ("cannot overwrite libraries"): the
+        // old version's libraries stay and the new version crashes on boot.
+        // Its install files are cleared first (below), so it stops first too.
+        $loader = strtolower((string) ($pf['current']['loader'] ?? ''));
+        $clearInstall = $loader === 'quilt';
+
+        if ($wipe || $clearInstall) {
             $state = $this->ops->runtimeState($uuid);
             if (($state['power'] ?? null) !== 'offline') {
                 try {
@@ -85,7 +92,6 @@ class VersionSwitchService
             }
         }
 
-        $loader = strtolower((string) ($pf['current']['loader'] ?? ''));
         $modded = in_array($loader, ServerVersionService::MODDED, true);
         $jar = in_array($loader, ServerVersionService::JAR, true);
         $build = $pf['target']['build'] ?? null;
@@ -153,6 +159,9 @@ class VersionSwitchService
             $pluginsRemoved = $this->files->deletePluginJars($uuid, $modded || $loader === 'sponge' ? 'mods' : 'plugins');
         }
 
+        // Quilt: the installer rebuilds libraries/ and server/ (no user files).
+        $installCleared = $clearInstall ? $this->files->clearLoaderInstall($uuid, ['libraries', 'server']) : [];
+
         // 3. Trigger the reinstall (re-runs the egg install script, which reads
         //    the variables above and downloads the matching jar). Async — the
         //    caller polls runtimeState().install until it clears. The server
@@ -180,6 +189,7 @@ class VersionSwitchService
             'wipe_mode'       => $wipeMode,
             'wiped'           => $wiped,
             'plugins_removed' => $pluginsRemoved,
+            'install_cleared' => $installCleared,
         ];
     }
 
