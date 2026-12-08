@@ -635,7 +635,14 @@ class ModpackService
         $names = [];
         if ($missingIds !== []) {
             try {
-                $names = $driver->projectNames($missingIds);
+                $projects = $driver->projects($missingIds);
+                $names = array_map(fn ($p) => $p['name'], $projects);
+                // A jar for several loaders lists every loader's dependencies
+                // (Fabric API on a Fabric + NeoForge jar). One that can't run on
+                // the pack's loader isn't needed there.
+                $missingIds = array_values(array_filter($missingIds, fn ($id) => ! isset($projects[$id])
+                    || $projects[$id]['loaders'] === [] || $loader === null
+                    || \ServerSuite\Support\LoaderCompat::runs($loader, $projects[$id]['loaders'])));
             } catch (\Throwable) {
                 // named by id instead
             }
